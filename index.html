@@ -32,7 +32,6 @@ a:focus-visible,button:focus-visible{outline:none}
 <h1>Adrian Cerda</h1>
 <canvas id="c" aria-hidden="true"></canvas>
 <button type="button" aria-pressed="false"><span>♪ música</span></button>
-<audio src="retro-adventure.mp3" loop preload="none"></audio>
 <a href="https://x.com/adriancerda" rel="me noopener"><span>@adriancerda</span></a>
 <script>
 {
@@ -398,7 +397,7 @@ function start() {
   const keep = intro; for (let i = 0; i < warm; i++) step(1 / 60);
   intro = still ? 9 : keep; time = still ? 2 : 0; gust = -1; if (still) { ddx.fill(0); ddy.fill(0); draw(); }
 }
-const btn = document.querySelector('button'), song = document.querySelector('audio');
+const btn = document.querySelector('button');
 const move = e => {
   const now = performance.now(), dt = Math.max(8, now - ptr.seen) / 1000;
   if (ptr.on && dt < .2) { ptr.vx = clamp((e.clientX - ptr.x) / cs / dt, -170, 170); ptr.vy = clamp((e.clientY - ptr.y) / cs / dt, -170, 170); }
@@ -413,30 +412,35 @@ if (!still) {
   addEventListener('keyup', e => { if (e.code === 'Space') press = false; });
 }
 // música: arranca al acelerar por primera vez; el botón la para y la página lo recuerda
-let ac, gain, tone, muted = false;
+let ac, gain, tone, song, on = false, muted = false;
 try { muted = localStorage.getItem('musica') === 'no'; } catch (e) {}
 const remember = v => { muted = v; try { localStorage.setItem('musica', v ? 'no' : 'si'); } catch (e) {} };
 function play() {
+  on = true; btn.setAttribute('aria-pressed', 'true');
   if (!ac) {
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    gain = ac.createGain(); gain.gain.value = 0;
-    tone = ac.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 3200;
-    ac.createMediaElementSource(song).connect(tone); tone.connect(gain); gain.connect(ac.destination);
+    gain = ac.createGain(); gain.gain.value = still ? .5 : 0;
+    tone = ac.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = still ? 16000 : 3200;
+    tone.connect(gain); gain.connect(ac.destination);
   }
-  if (still) { gain.gain.value = .5; tone.frequency.value = 16000; }
-  ac.resume(); song.play().catch(() => {});
+  ac.resume();
+  if (!song) song = fetch('bossfinal.mp3').then(x => { if (!x.ok) throw x.status; return x.arrayBuffer(); })
+    .then(x => new Promise((ok, no) => ac.decodeAudioData(x, ok, no)))
+    .then(x => {
+      const s = ac.createBufferSource(); s.buffer = x;
+      s.loop = true; s.loopStart = 7.6; s.loopEnd = 77.6012; // la intro suena una vez
+      s.connect(tone); s.start();
+    }).catch(() => { song = null; stop(); });
 }
-song.addEventListener('play', () => btn.setAttribute('aria-pressed', 'true'));
-song.addEventListener('pause', () => btn.setAttribute('aria-pressed', 'false'));
-btn.addEventListener('click', () => { remember(!song.paused); if (muted) song.pause(); else play(); });
-const ignite = () => { if (!muted && song.paused) play(); };
+function stop() { on = false; btn.setAttribute('aria-pressed', 'false'); if (ac) ac.suspend(); }
+btn.addEventListener('click', () => { remember(on); if (on) stop(); else play(); });
+const ignite = () => { if (!muted && !on) play(); };
 if (!still) {
   cv.addEventListener('pointerup', ignite);
   cv.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') ignite(); });
   addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && e.target !== btn) ignite(); });
 }
-let away = false;
-document.addEventListener('visibilitychange', () => { if (document.hidden) { away = !song.paused; song.pause(); } else if (away) { away = false; play(); } });
+document.addEventListener('visibilitychange', () => { if (on) document.hidden ? ac.suspend() : ac.resume(); });
 cv.addEventListener('contextmenu', e => e.preventDefault());
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth !== W || Math.abs(innerHeight - H) > 90 || cv.width < innerWidth) { intro = 9; start(); } }, 160); });
 start();
