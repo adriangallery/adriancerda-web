@@ -388,7 +388,7 @@ function frame(t) {
   let n = 0; while (acc >= 1 / 60 - .001 && n < 2) { step(1 / 60); roll += U0() / 60 * .55; acc -= 1 / 60; n++; }
   if (n === 2) acc = 0;
   if (n) draw();
-  if (ac) { gain.gain.setTargetAtTime(.42 + boost * .2, ac.currentTime, .35); tone.frequency.setTargetAtTime(3200 + boost * boost * 14000, ac.currentTime, .08); }
+  if (ac && ac.state === 'running') { gain.gain.setTargetAtTime(.42 + boost * .2, ac.currentTime, .35); tone.frequency.setTargetAtTime(3200 + boost * boost * 14000, ac.currentTime, .08); }
   requestAnimationFrame(frame);
 }
 function start() {
@@ -411,19 +411,21 @@ if (!still) {
   addEventListener('keydown', e => { if (e.code === 'Space' && e.target !== btn) { press = true; e.preventDefault(); } });
   addEventListener('keyup', e => { if (e.code === 'Space') press = false; });
 }
-// música: arranca al acelerar por primera vez; el botón la para y la página lo recuerda
+// música: suena al entrar si el navegador lo permite y, si no, con el primer toque o tecla; el botón la para y la página lo recuerda
 let ac, gain, tone, song, on = false, muted = false;
 try { muted = localStorage.getItem('musica') === 'no'; } catch (e) {}
 const remember = v => { muted = v; try { localStorage.setItem('musica', v ? 'no' : 'si'); } catch (e) {} };
+const sounding = () => on && ac.state === 'running';
 function play() {
-  on = true; btn.setAttribute('aria-pressed', 'true');
+  on = true;
   if (!ac) {
     ac = new (window.AudioContext || window.webkitAudioContext)();
     gain = ac.createGain(); gain.gain.value = still ? .5 : 0;
     tone = ac.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = still ? 16000 : 3200;
     tone.connect(gain); gain.connect(ac.destination);
+    ac.onstatechange = () => btn.setAttribute('aria-pressed', sounding());
   }
-  ac.resume();
+  if (document.hidden) ac.suspend(); else ac.resume();
   if (!song) song = fetch('bossfinal.mp3').then(x => { if (!x.ok) throw x.status; return x.arrayBuffer(); })
     .then(x => new Promise((ok, no) => ac.decodeAudioData(x, ok, no)))
     .then(x => {
@@ -432,14 +434,11 @@ function play() {
       s.connect(tone); s.start();
     }).catch(() => { song = null; stop(); });
 }
-function stop() { on = false; btn.setAttribute('aria-pressed', 'false'); if (ac) ac.suspend(); }
-btn.addEventListener('click', () => { remember(on); if (on) stop(); else play(); });
-const ignite = () => { if (!muted && !on) play(); };
-if (!still) {
-  cv.addEventListener('pointerup', ignite);
-  cv.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') ignite(); });
-  addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && e.target !== btn) ignite(); });
-}
+function stop() { on = false; if (ac) ac.suspend(); }
+btn.addEventListener('click', () => { const s = sounding(); remember(s); if (s) stop(); else play(); });
+const ignite = e => { if (!muted && !sounding() && !(e.target.closest && e.target.closest('a,button'))) play(); };
+for (const n of ['pointerdown', 'pointerup', 'keydown']) addEventListener(n, ignite);
+if (!muted) play();
 document.addEventListener('visibilitychange', () => { if (on) document.hidden ? ac.suspend() : ac.resume(); });
 cv.addEventListener('contextmenu', e => e.preventDefault());
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth !== W || Math.abs(innerHeight - H) > 90 || cv.width < innerWidth) { intro = 9; start(); } }, 160); });
