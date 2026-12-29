@@ -19,16 +19,20 @@ html,body{height:100%;margin:0}
 body{color-scheme:light;background:#fc0;color:#000;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
-a{position:fixed;right:max(8px,1.2vw);bottom:6px;padding:13px 12px;font:700 14px/18px ui-monospace,Menlo,Consolas,monospace;color:#000;text-decoration:none}
-a span{background:#fc0;padding:2px 5px}
-a:hover span{background:#000;color:#fc0}
-a:focus-visible{outline:none}
-a:focus-visible span{outline:3px solid #000;outline-offset:2px}
+a,button{position:fixed;bottom:6px;margin:0;border:0;background:none;cursor:pointer;touch-action:manipulation;padding:13px 12px;font:700 14px/18px ui-monospace,Menlo,Consolas,monospace;color:#000;text-decoration:none}
+a{right:max(8px,1.2vw)}
+button{left:max(8px,1.2vw)}
+span{background:#fc0;padding:2px 5px}
+a:hover span,[aria-pressed=true] span{background:#000;color:#fc0}
+a:focus-visible,button:focus-visible{outline:none}
+:focus-visible span{outline:3px solid #000;outline-offset:2px}
 </style>
 </head>
 <body>
 <h1>Adrian Cerda</h1>
 <canvas id="c" aria-hidden="true"></canvas>
+<button type="button" aria-pressed="false"><span>♪ música</span></button>
+<audio src="retro-adventure.mp3" loop preload="none"></audio>
 <a href="https://x.com/adriancerda" rel="me noopener"><span>@adriancerda</span></a>
 <script>
 {
@@ -385,6 +389,7 @@ function frame(t) {
   let n = 0; while (acc >= 1 / 60 - .001 && n < 2) { step(1 / 60); roll += U0() / 60 * .55; acc -= 1 / 60; n++; }
   if (n === 2) acc = 0;
   if (n) draw();
+  if (ac) { gain.gain.setTargetAtTime(.42 + boost * .2, ac.currentTime, .35); tone.frequency.setTargetAtTime(3200 + boost * boost * 14000, ac.currentTime, .08); }
   requestAnimationFrame(frame);
 }
 function start() {
@@ -393,6 +398,7 @@ function start() {
   const keep = intro; for (let i = 0; i < warm; i++) step(1 / 60);
   intro = still ? 9 : keep; time = still ? 2 : 0; gust = -1; if (still) { ddx.fill(0); ddy.fill(0); draw(); }
 }
+const btn = document.querySelector('button'), song = document.querySelector('audio');
 const move = e => {
   const now = performance.now(), dt = Math.max(8, now - ptr.seen) / 1000;
   if (ptr.on && dt < .2) { ptr.vx = clamp((e.clientX - ptr.x) / cs / dt, -170, 170); ptr.vy = clamp((e.clientY - ptr.y) / cs / dt, -170, 170); }
@@ -403,9 +409,34 @@ if (!still) {
   cv.addEventListener('pointerdown', e => { ptr.on = false; move(e); press = true; });
   for (const n of ['pointerup', 'pointercancel', 'blur']) addEventListener(n, e => { press = false; if (e.pointerType === 'touch') ptr.on = false; });
   document.documentElement.addEventListener('pointerleave', () => { ptr.on = false; });
-  addEventListener('keydown', e => { if (e.code === 'Space') { press = true; e.preventDefault(); } });
+  addEventListener('keydown', e => { if (e.code === 'Space' && e.target !== btn) { press = true; e.preventDefault(); } });
   addEventListener('keyup', e => { if (e.code === 'Space') press = false; });
 }
+// música: arranca al acelerar por primera vez; el botón la para y la página lo recuerda
+let ac, gain, tone, muted = false;
+try { muted = localStorage.getItem('musica') === 'no'; } catch (e) {}
+const remember = v => { muted = v; try { localStorage.setItem('musica', v ? 'no' : 'si'); } catch (e) {} };
+function play() {
+  if (!ac) {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    gain = ac.createGain(); gain.gain.value = 0;
+    tone = ac.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 3200;
+    ac.createMediaElementSource(song).connect(tone); tone.connect(gain); gain.connect(ac.destination);
+  }
+  if (still) { gain.gain.value = .5; tone.frequency.value = 16000; }
+  ac.resume(); song.play().catch(() => {});
+}
+song.addEventListener('play', () => btn.setAttribute('aria-pressed', 'true'));
+song.addEventListener('pause', () => btn.setAttribute('aria-pressed', 'false'));
+btn.addEventListener('click', () => { remember(!song.paused); if (muted) song.pause(); else play(); });
+const ignite = () => { if (!muted && song.paused) play(); };
+if (!still) {
+  cv.addEventListener('pointerup', ignite);
+  cv.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') ignite(); });
+  addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && e.target !== btn) ignite(); });
+}
+let away = false;
+document.addEventListener('visibilitychange', () => { if (document.hidden) { away = !song.paused; song.pause(); } else if (away) { away = false; play(); } });
 cv.addEventListener('contextmenu', e => e.preventDefault());
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth !== W || Math.abs(innerHeight - H) > 90 || cv.width < innerWidth) { intro = 9; start(); } }, 160); });
 start();
